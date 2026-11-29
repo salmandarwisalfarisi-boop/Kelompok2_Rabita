@@ -144,4 +144,22 @@ class PesananController extends Controller
         return redirect()->back()->with('success', "Nomor resi pesanan #{$pesanan->pemesanan_id} berhasil disimpan.");
     }
 
+    public function destroy(Pemesanan $pesanan)
+    {
+        // 1. Hapus file bukti pembayaran dari storage jika ada
+        if ($pesanan->bukti_bayar) {
+            $buktiPath = public_path('assets/image/pembayaran/' . $pesanan->bukti_bayar);
+            if (file_exists($buktiPath)) {
+                @unlink($buktiPath);
+            }
+        }
+
+        // 2. Hapus detail pesanan terlebih dahulu
+        $pesanan->details()->delete();
+
+        // 3. Hapus data pesanan utama
+        $pesanan->delete();
+
+        return redirect()->back()->with('success', "Pesanan #{$pesanan->pemesanan_id} berhasil dihapus.");
+    }
 }

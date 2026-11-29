@@ -24,27 +24,32 @@ class CheckoutController extends Controller
         $checkoutItems = [];
         $subtotal = 0;
         $totalQty = 0;
+        $totalRealWeight = 0;
 
         // Jalur 1: "Beli Sekarang" dari halaman detail
         if ($request->filled('buy_now') && $request->filled('motif_id')) {
             $motif = Motif::with('produk.kategori')->findOrFail($request->motif_id);
             $qty = max(1, (int) $request->input('qty', 1));
-            $itemSubtotal = $motif->produk->harga * $qty;
+            $p = $motif->produk;
+            $itemSubtotal = $p->harga * $qty;
+            $beratGram = (int) ($p->berat_gram > 0 ? $p->berat_gram : 350);
 
             $checkoutItems[] = [
                 'motif_id'    => $motif->motif_id,
-                'produk_id'   => $motif->produk->produk_id,
-                'nama_produk' => $motif->produk->nama_produk,
-                'kategori'    => $motif->produk->kategori->nama_kategori ?? 'Sasirangan',
+                'produk_id'   => $p->produk_id,
+                'nama_produk' => $p->nama_produk,
+                'kategori'    => $p->kategori->nama_kategori ?? 'Sasirangan',
                 'nama_motif'  => $motif->nama_motif,
-                'harga'       => $motif->produk->harga,
+                'harga'       => $p->harga,
                 'qty'         => $qty,
-                'gambar'      => $motif->gambar_depan ?? $motif->produk->gambar_produk,
+                'berat'       => $beratGram,
+                'gambar'      => $motif->gambar_depan ?? $p->gambar_produk,
                 'subtotal'    => $itemSubtotal,
                 'cart_id'     => null,
             ];
             $subtotal += $itemSubtotal;
             $totalQty += $qty;
+            $totalRealWeight += ($beratGram * $qty);
         } else {
             // Jalur 2: Checkout dari Keranjang belanja (item terpilih)
             $selectedIds = $request->input('selected_ids');
@@ -65,6 +70,7 @@ class CheckoutController extends Controller
                     $p = $item->motif->produk;
                     $m = $item->motif;
                     $itemSubtotal = $p->harga * $item->jumlah;
+                    $beratGram = (int) ($p->berat_gram > 0 ? $p->berat_gram : 350);
 
                     $checkoutItems[] = [
                         'motif_id'    => $m->motif_id,
@@ -74,12 +80,14 @@ class CheckoutController extends Controller
                         'nama_motif'  => $m->nama_motif,
                         'harga'       => $p->harga,
                         'qty'         => $item->jumlah,
+                        'berat'       => $beratGram,
                         'gambar'      => $m->gambar_depan ?? $p->gambar_produk,
                         'subtotal'    => $itemSubtotal,
                         'cart_id'     => $item->keranjang_id,
                     ];
                     $subtotal += $itemSubtotal;
                     $totalQty += $item->jumlah;
+                    $totalRealWeight += ($beratGram * $item->jumlah);
                 }
             } else {
                 $sessionCart = Session::get('cart', []);
@@ -91,6 +99,7 @@ class CheckoutController extends Controller
                     if (!$motif || !$motif->produk) continue;
                     $p = $motif->produk;
                     $itemSubtotal = $p->harga * $item['qty'];
+                    $beratGram = (int) ($p->berat_gram > 0 ? $p->berat_gram : 350);
 
                     $checkoutItems[] = [
                         'motif_id'    => $motif->motif_id,
@@ -100,12 +109,14 @@ class CheckoutController extends Controller
                         'nama_motif'  => $motif->nama_motif,
                         'harga'       => $p->harga,
                         'qty'         => $item['qty'],
+                        'berat'       => $beratGram,
                         'gambar'      => $motif->gambar_depan ?? $p->gambar_produk,
                         'subtotal'    => $itemSubtotal,
                         'cart_id'     => $key,
                     ];
                     $subtotal += $itemSubtotal;
                     $totalQty += $item['qty'];
+                    $totalRealWeight += ($beratGram * $item['qty']);
                 }
             }
         }
@@ -114,8 +125,9 @@ class CheckoutController extends Controller
             return redirect()->route('keranjang')->with('error', 'Silakan pilih minimal satu produk untuk di-checkout.');
         }
 
-        // Estimasi berat produk: rata-rata 350 gram per pcs tas/kain sasirangan, minimum 1000 gram (1 kg kurir)
-        $totalWeight = max(1000, $totalQty * 350);
+        // Hitung total berat riil dari data database tb_produk (berat_gram x qty)
+        // Kurir resmi (JNE, J&T, POS) memberlakukan batas tarif minimum 1.000 gram (1 kg)
+        $totalWeight = max(1000, $totalRealWeight > 0 ? $totalRealWeight : ($totalQty * 350));
 
         $ongkir = null;
         $total = $subtotal;
